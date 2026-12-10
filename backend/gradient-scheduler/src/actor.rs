@@ -21,8 +21,9 @@ use tracing::{debug, info, warn};
 
 use crate::jobs::{
     AssignDecision, Assignment, AwaitingReclaim, BoardActiveJob, CandidateDetail, HeldReclaim,
-    JobTracker, OtherIdleWorker, PendingBuildJob, PendingJob, PendingJobInfo, Reattached,
-    RefusedAndRevokedReattachedJobs, visible_to, worker_capability_flags_allow_job,
+    JobTracker, OtherIdleWorker, PendingBuildJob, PendingBuildRequirement, PendingJob,
+    PendingJobInfo, Reattached, RefusedAndRevokedReattachedJobs, visible_to,
+    worker_capability_flags_allow_job,
 };
 use gradient_db::maintenance::recovery::KeptAssignment;
 use gradient_pool::session_port::{SessionPort, SessionSignal};
@@ -413,6 +414,9 @@ pub enum SchedulerMsg {
     },
     PendingSnapshot {
         reply: RpcReplyPort<Vec<PendingJobInfo>>,
+    },
+    PendingBuildRequirements {
+        reply: RpcReplyPort<Vec<PendingBuildRequirement>>,
     },
     BoardActiveJobs {
         reply: RpcReplyPort<Vec<BoardActiveJob>>,
@@ -1788,6 +1792,9 @@ impl Actor for CoreActor {
             }
             SchedulerMsg::PendingSnapshot { reply } => {
                 let _ = reply.send(core.tracker.pending_snapshot());
+            }
+            SchedulerMsg::PendingBuildRequirements { reply } => {
+                let _ = reply.send(core.tracker.pending_build_requirements());
             }
             SchedulerMsg::BoardActiveJobs { reply } => {
                 let _ = reply.send(core.tracker.board_active_jobs());

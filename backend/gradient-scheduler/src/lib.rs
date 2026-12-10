@@ -64,7 +64,9 @@ use scoring::Scoring;
 
 pub use job_handlers::guest_channel::{GuestChannelOpened, GuestChannelRefusal};
 pub use job_handlers::timeline::ReportedTimeline;
-pub use jobs::{AssignDecision, BoardActiveJob, DecisionCandidate, PendingJobInfo};
+pub use jobs::{
+    AssignDecision, BoardActiveJob, DecisionCandidate, PendingBuildRequirement, PendingJobInfo,
+};
 
 /// Linkers drop an unmentioned rlib and with it the `gradient_db::sql!` entries of the plan check.
 pub const fn link() {}
@@ -259,6 +261,11 @@ impl Scheduler {
         self.call(|reply| SchedulerMsg::PendingSnapshot { reply })
             .await
             .unwrap_or_default()
+    }
+
+    pub async fn pending_build_requirements(&self) -> anyhow::Result<Vec<PendingBuildRequirement>> {
+        self.call(|reply| SchedulerMsg::PendingBuildRequirements { reply })
+            .await
     }
 
     pub async fn board_active_jobs(&self) -> Vec<jobs::BoardActiveJob> {

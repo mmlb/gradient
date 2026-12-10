@@ -740,6 +740,15 @@ pub struct WorkerJobScore {
     pub outputs_present: bool,
 }
 
+/// A build that waits in the queue for a free worker slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingBuildRequirement {
+    pub job_id: String,
+    pub project: ProjectId,
+    pub architecture: String,
+    pub required_features: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PendingJobInfo {
     pub kind: DispatchedJobKind,
@@ -2331,6 +2340,24 @@ impl JobTracker {
 
     pub fn pending_count(&self) -> usize {
         self.pending.len()
+    }
+
+    /// Lists the system and features of every build in the queue.
+    /// An autoscaler uses this to start one worker per queued build.
+    /// Cluster members are left out, because they wait for their cluster and not for a worker.
+    pub fn pending_build_requirements(&self) -> Vec<PendingBuildRequirement> {
+        self.pending
+            .iter()
+            .filter_map(|(job_id, job)| match job {
+                PendingJob::Build(build) => Some(PendingBuildRequirement {
+                    job_id: job_id.clone(),
+                    project: build.project_id,
+                    architecture: build.job.requirement.architecture.clone(),
+                    required_features: build.job.requirement.required_features.clone(),
+                }),
+                PendingJob::Eval(_) | PendingJob::Exec(_) => None,
+            })
+            .collect()
     }
 
     pub fn pending_snapshot(&self) -> Vec<PendingJobInfo> {
@@ -4267,6 +4294,38 @@ mod tests {
         assert!(tracker.contains_job("j1"));
         tracker.remove_job("j1");
         assert!(!tracker.contains_job("j1"));
+    }
+
+    #[test]
+    fn pending_build_requirements_list_only_queued_builds() {
+        let mut tracker = JobTracker::new();
+        let project = ProjectId::now_v7();
+        tracker.add_pending("eval:1".into(), eval_job(project));
+        tracker.add_pending(
+            "build:1".into(),
+            build_job_arch(project, vec![], "aarch64-linux", vec!["kvm".into()]),
+        );
+        tracker.add_pending("build:2".into(), build_job(project, vec![]));
+
+        let mut requirements = tracker.pending_build_requirements();
+        requirements.sort_by(|a, b| a.architecture.cmp(&b.architecture));
+        assert_eq!(
+            requirements,
+            [
+                PendingBuildRequirement {
+                    job_id: "build:1".into(),
+                    project,
+                    architecture: "aarch64-linux".into(),
+                    required_features: vec!["kvm".into()],
+                },
+                PendingBuildRequirement {
+                    job_id: "build:2".into(),
+                    project,
+                    architecture: "x86_64-linux".into(),
+                    required_features: vec![],
+                },
+            ]
+        );
     }
 
     #[test]

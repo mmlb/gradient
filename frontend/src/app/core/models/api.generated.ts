@@ -3123,6 +3123,7 @@ export interface TeamDemand {
   network: number;
   secrets: number;
   eval: number;
+  queued_builds?: UnmetRequirement[];
 }
 
 export interface TeamGrantEntry {

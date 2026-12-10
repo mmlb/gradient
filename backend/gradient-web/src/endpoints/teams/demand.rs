@@ -9,11 +9,13 @@ use crate::error::{WebError, WebResult};
 use crate::extractors::Query;
 use crate::helpers::ok_json;
 use crate::scope::{Admin, TeamScope};
-use axum::Json;
+use axum::{Extension, Json};
 use gradient_db::WebDb;
-use gradient_db::teams::demand::TeamDemand;
+use gradient_db::teams::demand::{QueuedBuild, TeamDemand};
+use gradient_scheduler::Scheduler;
 use gradient_types::*;
 use serde::Deserialize;
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Deserialize, Debug, Default, utoipa::IntoParams)]
@@ -28,20 +30,36 @@ pub struct DemandQuery {
     operation_id = "getTeamWorkerDemand",
     tag = "teams",
     summary = "Read missing worker capabilities",
-    description = "Needs Admin in the team. Sums the waiting evaluations of projects granting the team its workers that no connected worker eligible for the project can take: builds per system and features, plus fetch and evaluation gaps. `projects` takes comma-separated project names or IDs and limits the sum to those granting projects.",
+    description = "Needs Admin in the team. Sums the waiting evaluations of projects granting the team its workers that no connected worker eligible for the project can take: builds per system and features, plus fetch and evaluation gaps. `queued_builds` counts every build waiting in the queue for a free worker slot, by system and features, so an autoscaler can start one worker per build. `projects` takes comma-separated project names or IDs and limits the sum to those granting projects.",
     params(TeamPath, DemandQuery),
     responses((status = OK, description = "OK", body = TeamDemand), WebError)
 )]
 pub async fn get_team_worker_demand(
     TeamScope { team, db, .. }: TeamScope<Admin>,
+    Extension(scheduler): Extension<Arc<Scheduler>>,
     Query(query): Query<DemandQuery>,
 ) -> WebResult<Json<BaseResponse<TeamDemand>>> {
     let projects = match query.projects.as_deref() {
         Some(list) => Some(resolve_projects(&db.web_db, list).await?),
         None => None,
     };
-    let demand =
-        gradient_db::teams::demand::team_demand(&db.web_db, team.id, projects.as_deref()).await?;
+    let queued = scheduler
+        .pending_build_requirements()
+        .await?
+        .into_iter()
+        .map(|build| QueuedBuild {
+            job_id: build.job_id,
+            project: build.project,
+            architecture: build.architecture,
+            required_features: build.required_features,
+        });
+    let demand = gradient_db::teams::demand::team_demand_with_queue(
+        &db.web_db,
+        team.id,
+        projects.as_deref(),
+        queued,
+    )
+    .await?;
     Ok(ok_json(demand))
 }
 

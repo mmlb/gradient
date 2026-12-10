@@ -85,6 +85,10 @@ pub struct TeamDemand {
     pub network: u32,
     pub secrets: u32,
     pub eval: u32,
+    /// Builds that wait in the queue for a free worker slot, by system and features.
+    /// Unlike `builds`, this also counts builds that a busy but capable worker could take later.
+    #[serde(default)]
+    pub queued_builds: Vec<UnmetRequirement>,
 }
 
 #[derive(Deserialize, Serialize, utoipa::ToSchema)]
