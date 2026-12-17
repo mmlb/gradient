@@ -14,12 +14,15 @@ use gradient_entity::webhook::WebhookScope;
 use gradient_entity::{ids::*, role, webhook, webhook_delivery};
 use gradient_fixtures::ids::{project_id, team_id, user_id};
 use gradient_fixtures::mock::{all_statements, mock_db};
-use gradient_fixtures::rows::{project, project_member, team, team_member};
+use gradient_fixtures::rows::{project, project_member, team, team_member, user};
 use gradient_fixtures::test_date;
 use gradient_test_support::state::TestState;
 use gradient_test_support::web::{bearer, make_test_server};
-use gradient_test_support::web::{signed_in, with_auth};
+use gradient_test_support::web::{
+    mock_db_and_auth_header_for_api_key_owned_by_user, signed_in, with_auth,
+};
 use gradient_types::SessionId;
+use gradient_types::permissions::Permission;
 use sea_orm::MockDatabase;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -204,30 +207,40 @@ async fn instance_webhooks_require_a_superuser() {
 
 #[tokio::test]
 async fn team_admin_creates_webhook_and_gets_secret_once() {
-    let session_id = SessionId::now_v7();
-    let db = as_team(session_id, TeamRole::Admin)
-        .append_query_results([Vec::<webhook::Model>::new()])
-        .append_query_results([vec![team_webhook_row()]]);
-    let server = TestState::new()
-        .web_db(db.into_connection())
-        .cli(|cli| cli.secrets.crypt_file = temp_crypt_secret_file())
-        .server();
+    for (db, auth) in [
+        signed_in(),
+        mock_db_and_auth_header_for_api_key_owned_by_user(
+            user(),
+            Permission::ManageWebhooks.bit(),
+            None,
+        ),
+    ] {
+        let db = db
+            .append_query_results([vec![team()]])
+            .append_query_results([vec![team_member(TeamRole::Admin)]])
+            .append_query_results([Vec::<webhook::Model>::new()])
+            .append_query_results([vec![team_webhook_row()]]);
+        let server = TestState::new()
+            .web_db(db.into_connection())
+            .cli(|cli| cli.secrets.crypt_file = temp_crypt_secret_file())
+            .server();
 
-    let res = server
+        let res = server
         .post(TEAM_URL)
-        .add_header("authorization", bearer(session_id))
+        .add_header("authorization", auth)
         .json(&json!({ "name": "ci", "url": "https://example.com/hook", "events": ["worker.demand"] }))
         .await;
 
-    res.assert_status_ok();
-    let body: Value = res.json();
-    assert!(
-        body["message"]["secret"]
-            .as_str()
-            .unwrap()
-            .starts_with("whs_")
-    );
-    assert_eq!(body["message"]["webhook"]["scope"], "team");
+        res.assert_status_ok();
+        let body: Value = res.json();
+        assert!(
+            body["message"]["secret"]
+                .as_str()
+                .unwrap()
+                .starts_with("whs_")
+        );
+        assert_eq!(body["message"]["webhook"]["scope"], "team");
+    }
 }
 
 #[tokio::test]
@@ -246,23 +259,62 @@ async fn team_member_cannot_create_webhook() {
 
 #[tokio::test]
 async fn team_webhook_list_hides_other_team() {
-    let session_id = SessionId::now_v7();
-    let db = as_team(session_id, TeamRole::Admin)
+    for (db, auth) in [
+        signed_in(),
+        mock_db_and_auth_header_for_api_key_owned_by_user(
+            user(),
+            Permission::ManageWebhooks.bit(),
+            None,
+        ),
+    ] {
+        let db = db
+            .append_query_results([vec![team()]])
+            .append_query_results([vec![team_member(TeamRole::Admin)]])
+            .append_query_results([vec![team_webhook_row()]])
+            .append_query_results([Vec::<webhook_delivery::Model>::new()])
+            .into_connection();
+        let server = make_test_server(db.clone());
+
+        let res = server.get(TEAM_URL).add_header("authorization", auth).await;
+
+        res.assert_status_ok();
+        drop(server);
+        let list = all_statements(db.into_transaction_log())
+            .into_iter()
+            .find(|s| s.sql.contains("FROM \"webhook\""))
+            .unwrap();
+        assert!(format!("{:?}", list.values).contains(&team_id().to_string()));
+    }
+}
+
+#[tokio::test]
+async fn team_admin_api_key_rotates_webhook_secret() {
+    let (db, auth) = mock_db_and_auth_header_for_api_key_owned_by_user(
+        user(),
+        Permission::ManageWebhooks.bit(),
+        None,
+    );
+    let db = db
+        .append_query_results([vec![team()]])
+        .append_query_results([vec![team_member(TeamRole::Admin)]])
         .append_query_results([vec![team_webhook_row()]])
-        .append_query_results([Vec::<webhook_delivery::Model>::new()])
-        .into_connection();
-    let server = make_test_server(db.clone());
+        .append_query_results([vec![team_webhook_row()]]);
+    let server = TestState::new()
+        .web_db(db.into_connection())
+        .cli(|cli| cli.secrets.crypt_file = temp_crypt_secret_file())
+        .server();
 
     let res = server
-        .get(TEAM_URL)
-        .add_header("authorization", bearer(session_id))
+        .post(&format!("{TEAM_URL}/{}/rotate-secret", webhook_id()))
+        .add_header("authorization", auth)
         .await;
 
     res.assert_status_ok();
-    drop(server);
-    let list = all_statements(db.into_transaction_log())
-        .into_iter()
-        .find(|s| s.sql.contains("FROM \"webhook\""))
-        .unwrap();
-    assert!(format!("{:?}", list.values).contains(&team_id().to_string()));
+    let body: Value = res.json();
+    assert!(
+        body["message"]["secret"]
+            .as_str()
+            .unwrap()
+            .starts_with("whs_")
+    );
 }

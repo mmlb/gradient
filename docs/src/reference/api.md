@@ -37,6 +37,7 @@ Responses use the envelope `{ "error": false, "message": <payload> }`. Set `erro
 - No key can exceed the permissions of its owner. A key pinned to a project can only grant permissions the owner holds in that project.
 - Every project key includes `viewProject`.
 - `createProject` is valid only on a key without a pin. A key with it can call `PUT /projects` when its owner can create projects.
+- An unpinned key with `manageWorkers` can use team worker endpoints, including worker demand. An unpinned key with `manageWebhooks` can use team webhook endpoints. The owner must have the team role required by the endpoint. Other team endpoints require a session.
 - Add `openJobTerminal` to the key to use shell, console and port forwarding for exec jobs. A key with only `viewProject` and `triggerEvaluation` cannot open shell, console or port forwarding.
 - `GET /user/keys/{id}/reach` lists the projects and caches a key can reach, with its permissions on each.
 - Use `POST /user/keys/{id}/regenerate` to assign a new secret to the key. The name, permissions, pins and expiry stay the same. Requests that use the old secret fail from that moment. The response can return the new key one time only.
@@ -90,7 +91,7 @@ Each path below upgrades to a WebSocket. On every resource change, the server pu
 
 ## Binary Cache
 
-The cache endpoints sit at the host root and carry no `/api/v1` prefix. Private caches require Basic authentication over HTTP. The username can be anything. Use a session or an API key with cache scope as the password. See [netrc](../guides/share-a-cache.md#1-use-the-cache-on-a-machine) for one way to pass credentials. API keys can't create caches and can't use team endpoints.
+The cache endpoints sit at the host root and carry no `/api/v1` prefix. Private caches require Basic authentication over HTTP. The username can be anything. Use a session or an API key with cache scope as the password. See [netrc](../guides/share-a-cache.md#1-use-the-cache-on-a-machine) for one way to pass credentials. API keys can't create caches. Cache-pinned keys can't use team endpoints.
 
 | Method | Path | Description |
 |---|---|---|

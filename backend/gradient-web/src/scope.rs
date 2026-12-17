@@ -201,6 +201,7 @@ pub struct Admin;
 pub struct AdminUnmanaged;
 pub struct Requires<P>(PhantomData<P>);
 pub struct RequiresUnmanaged<P>(PhantomData<P>);
+pub struct WithApiKey<R, P>(PhantomData<(R, P)>);
 
 pub trait ProjectRule: Send + Sync + 'static {
     type User: RequestUser;
@@ -303,6 +304,12 @@ impl<P: RequiredCachePermission> CacheRule for RequiresUnmanaged<P> {
 
 pub trait TeamRule: Send + Sync + 'static {
     const ACCESS: TeamAccess;
+    const API_KEY_PERMISSION: Option<Permission> = None;
+}
+
+impl<R: TeamRule, P: RequiredPermission> TeamRule for WithApiKey<R, P> {
+    const ACCESS: TeamAccess = R::ACCESS;
+    const API_KEY_PERMISSION: Option<Permission> = Some(P::PERMISSION);
 }
 
 impl TeamRule for Member {
@@ -464,6 +471,7 @@ impl<R: TeamRule> FromRequestParts<Arc<ServerState>> for TeamScope<R> {
             api_key.as_ref(),
             params.param("team")?,
             R::ACCESS,
+            R::API_KEY_PERMISSION,
         )
         .await?;
         Ok(Self {

@@ -13723,7 +13723,7 @@ paths:
       tags:
       - webhooks
       summary: List team webhooks
-      description: Requires Admin role in the team.
+      description: Requires Admin role in the team. API keys must be unpinned and include `manageWebhooks`.
       operationId: listTeamWebhooks
       parameters:
       - name: team
@@ -13757,7 +13757,7 @@ paths:
       - webhooks
       summary: Create a team webhook
       description: |-
-        Requires Admin role in the team. The response carries the signing `secret` once; it is
+        Requires Admin role in the team. API keys must be unpinned and include `manageWebhooks`. The response carries the signing `secret` once; it is
         never returned again (use `rotate-secret` to replace it).
       operationId: createTeamWebhook
       parameters:
@@ -14074,7 +14074,7 @@ paths:
       tags:
       - teams
       summary: List team workers
-      description: A team worker serves every project that grants the team its workers. `last_error` is shown to team Admins.
+      description: A team worker serves every project that grants the team its workers. API keys must be unpinned and include `manageWorkers`. `last_error` is shown to team Admins.
       operationId: listTeamWorkers
       parameters:
       - name: team
@@ -14107,7 +14107,7 @@ paths:
       tags:
       - teams
       summary: Register team worker
-      description: Requests need admin permissions for the team. The server can generate a worker ID and a one-time token, then send back NixOS configuration for the worker machine. The worker can answer the challenge from the server with `<team id>:<token>` in the peer file.
+      description: Requests need admin permissions for the team. API keys must be unpinned and include `manageWorkers`. The server can generate a worker ID and a one-time token, then send back NixOS configuration for the worker machine. The worker can answer the challenge from the server with `<team id>:<token>` in the peer file.
       operationId: registerTeamWorker
       parameters:
       - name: team
@@ -14145,7 +14145,7 @@ paths:
       tags:
       - teams
       summary: Read missing worker capabilities
-      description: 'Needs Admin in the team. Sums the waiting evaluations of projects granting the team its workers that no connected worker eligible for the project can take: builds per system and features, plus fetch and evaluation gaps. `queued_builds` counts every build waiting in the queue for a free worker slot, by system and features, so an autoscaler can start one worker per build. `projects` takes comma-separated project names or IDs and limits the sum to those granting projects.'
+      description: 'Needs Admin in the team. API keys must be unpinned and include `manageWorkers`. Sums the waiting evaluations of projects granting the team its workers that no connected worker eligible for the project can take: builds per system and features, plus fetch and evaluation gaps. `queued_builds` counts every build waiting in the queue for a free worker slot, by system and features, so an autoscaler can start one worker per build. `projects` takes comma-separated project names or IDs and limits the sum to those granting projects.'
       operationId: getTeamWorkerDemand
       parameters:
       - name: team
@@ -14182,7 +14182,7 @@ paths:
       tags:
       - teams
       summary: Delete team worker
-      description: Needs Admin in the team.
+      description: Needs Admin in the team. API keys must be unpinned and include `manageWorkers`.
       operationId: deleteTeamWorker
       parameters:
       - name: team
@@ -14218,7 +14218,7 @@ paths:
       tags:
       - teams
       summary: Change team worker
-      description: Requests require admin permission for the team. Disabling a worker can abort jobs of that worker that run in granted projects. `draining` can start a drain or cancel a drain. The worker can accept no new jobs and can finish jobs in progress.
+      description: Requests require admin permission for the team. API keys must be unpinned and include `manageWorkers`. Disabling a worker can abort jobs of that worker that run in granted projects. `draining` can start a drain or cancel a drain. The worker can accept no new jobs and can finish jobs in progress.
       operationId: patchTeamWorker
       parameters:
       - name: team

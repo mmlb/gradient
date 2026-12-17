@@ -8,7 +8,7 @@ use crate::api_spec::TeamPath;
 use crate::error::{WebError, WebResult};
 use crate::extractors::Query;
 use crate::helpers::ok_json;
-use crate::scope::{Admin, TeamScope};
+use crate::scope::{Admin, TeamScope, WithApiKey, can};
 use axum::{Extension, Json};
 use gradient_db::WebDb;
 use gradient_db::teams::demand::{QueuedBuild, TeamDemand};
@@ -30,12 +30,12 @@ pub struct DemandQuery {
     operation_id = "getTeamWorkerDemand",
     tag = "teams",
     summary = "Read missing worker capabilities",
-    description = "Needs Admin in the team. Sums the waiting evaluations of projects granting the team its workers that no connected worker eligible for the project can take: builds per system and features, plus fetch and evaluation gaps. `queued_builds` counts every build waiting in the queue for a free worker slot, by system and features, so an autoscaler can start one worker per build. `projects` takes comma-separated project names or IDs and limits the sum to those granting projects.",
+    description = "Needs Admin in the team. API keys must be unpinned and include `manageWorkers`. Sums the waiting evaluations of projects granting the team its workers that no connected worker eligible for the project can take: builds per system and features, plus fetch and evaluation gaps. `queued_builds` counts every build waiting in the queue for a free worker slot, by system and features, so an autoscaler can start one worker per build. `projects` takes comma-separated project names or IDs and limits the sum to those granting projects.",
     params(TeamPath, DemandQuery),
     responses((status = OK, description = "OK", body = TeamDemand), WebError)
 )]
 pub async fn get_team_worker_demand(
-    TeamScope { team, db, .. }: TeamScope<Admin>,
+    TeamScope { team, db, .. }: TeamScope<WithApiKey<Admin, can::ManageWorkers>>,
     Extension(scheduler): Extension<Arc<Scheduler>>,
     Query(query): Query<DemandQuery>,
 ) -> WebResult<Json<BaseResponse<TeamDemand>>> {

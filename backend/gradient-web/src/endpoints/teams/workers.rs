@@ -19,7 +19,7 @@ use crate::helpers::{OptionExt, ok_json};
 use crate::password_hashing_and_wrong_sign_in_attempts::compute_argon2_hash_for_new_password_on_blocking_pool_with_limited_semaphore_permit;
 use crate::refusal::SharedRefusal;
 use crate::resource::Resource;
-use crate::scope::{Admin, Member, TeamScope};
+use crate::scope::{Admin, Member, TeamScope, WithApiKey, can};
 use axum::extract::State;
 use axum::{Extension, Json};
 pub use gradient_api_types::TeamWorkerEntry;
@@ -90,7 +90,7 @@ async fn find_team_worker(db: &WebDb, team: TeamId, worker_id: &str) -> WebResul
     operation_id = "listTeamWorkers",
     tag = "teams",
     summary = "List team workers",
-    description = "A team worker serves every project that grants the team its workers. `last_error` is shown to team Admins.",
+    description = "A team worker serves every project that grants the team its workers. API keys must be unpinned and include `manageWorkers`. `last_error` is shown to team Admins.",
     params(TeamPath),
     responses((status = OK, description = "OK", body = Vec<TeamWorkerEntry>), WebError)
 )]
@@ -101,7 +101,7 @@ pub async fn get_team_workers(
         user,
         db,
         ..
-    }: TeamScope<Member>,
+    }: TeamScope<WithApiKey<Member, can::ManageWorkers>>,
     Extension(scheduler): Extension<Arc<Scheduler>>,
 ) -> WebResult<Json<BaseResponse<Vec<TeamWorkerEntry>>>> {
     let failures = (user.superuser || role == Some(TeamRole::Admin))
@@ -133,13 +133,13 @@ pub async fn get_team_workers(
     operation_id = "registerTeamWorker",
     tag = "teams",
     summary = "Register team worker",
-    description = "Requests need admin permissions for the team. The server can generate a worker ID and a one-time token, then send back NixOS configuration for the worker machine. The worker can answer the challenge from the server with `<team id>:<token>` in the peer file.",
+    description = "Requests need admin permissions for the team. API keys must be unpinned and include `manageWorkers`. The server can generate a worker ID and a one-time token, then send back NixOS configuration for the worker machine. The worker can answer the challenge from the server with `<team id>:<token>` in the peer file.",
     params(TeamPath),
     request_body = RegisterWorkerRequest,
     responses((status = OK, description = "OK", body = WorkerRegistrationResponse), WebError)
 )]
 pub async fn post_team_worker(
-    TeamScope { team, user, .. }: TeamScope<Admin>,
+    TeamScope { team, user, .. }: TeamScope<WithApiKey<Admin, can::ManageWorkers>>,
     state: State<Arc<ServerState>>,
     audit: Audit,
     Extension(scheduler): Extension<Arc<Scheduler>>,
@@ -213,7 +213,7 @@ pub async fn post_team_worker(
     operation_id = "patchTeamWorker",
     tag = "teams",
     summary = "Change team worker",
-    description = "Requests require admin permission for the team. Disabling a worker can abort jobs of that worker that run in granted projects. `draining` can start a drain or cancel a drain. The worker can accept no new jobs and can finish jobs in progress.",
+    description = "Requests require admin permission for the team. API keys must be unpinned and include `manageWorkers`. Disabling a worker can abort jobs of that worker that run in granted projects. `draining` can start a drain or cancel a drain. The worker can accept no new jobs and can finish jobs in progress.",
     params(TeamPath, ("worker_id" = String, Path)),
     request_body = PatchWorkerRequest,
     responses((status = OK, description = "OK", body = String, content_type = "application/json"), WebError)
@@ -221,7 +221,7 @@ pub async fn post_team_worker(
 pub async fn patch_team_worker(
     TeamScope {
         team, db, params, ..
-    }: TeamScope<Admin>,
+    }: TeamScope<WithApiKey<Admin, can::ManageWorkers>>,
     audit: Audit,
     Extension(scheduler): Extension<Arc<Scheduler>>,
     JsonBody(body): JsonBody<PatchWorkerRequest>,
@@ -279,14 +279,14 @@ pub async fn patch_team_worker(
     operation_id = "deleteTeamWorker",
     tag = "teams",
     summary = "Delete team worker",
-    description = "Needs Admin in the team.",
+    description = "Needs Admin in the team. API keys must be unpinned and include `manageWorkers`.",
     params(TeamPath, ("worker_id" = String, Path)),
     responses((status = OK, description = "OK", body = String, content_type = "application/json"), WebError)
 )]
 pub async fn delete_team_worker(
     TeamScope {
         team, db, params, ..
-    }: TeamScope<Admin>,
+    }: TeamScope<WithApiKey<Admin, can::ManageWorkers>>,
     audit: Audit,
     Extension(scheduler): Extension<Arc<Scheduler>>,
 ) -> WebResult<Json<BaseResponse<String>>> {

@@ -10,9 +10,12 @@ use gradient_entity::team_user::TeamRole;
 use gradient_entity::{project_user, team, team_project, team_worker};
 use gradient_fixtures::ids::{project_id, team_id, user_id};
 use gradient_fixtures::mock::exec_ok;
-use gradient_fixtures::rows::{admin_role, project, team, team_member};
+use gradient_fixtures::rows::{admin_role, project, team, team_member, user};
 use gradient_fixtures::test_date;
-use gradient_test_support::web::{make_test_server, signed_in};
+use gradient_test_support::web::{
+    make_test_server, mock_db_and_auth_header_for_api_key_owned_by_user, signed_in,
+};
+use gradient_types::permissions::Permission;
 use serde_json::{Value, json};
 
 fn worker_id() -> &'static str {
@@ -39,28 +42,69 @@ fn team_worker_row() -> team_worker::Model {
 
 #[tokio::test]
 async fn an_admin_of_a_state_managed_team_registers_a_worker_and_sees_its_token_once() {
-    let (db, auth) = signed_in();
-    let managed_team = team::Model {
-        managed: true,
-        ..team()
-    };
-    let db = db
-        .append_query_results([vec![managed_team]])
-        .append_query_results([vec![team_member(TeamRole::Admin)]])
-        .append_query_results([vec![team_worker_row()]])
-        .append_query_results([Vec::<team_project::Model>::new()])
-        .append_exec_results([exec_ok()]);
-    let server = make_test_server(db.into_connection());
+    for (db, auth) in [
+        signed_in(),
+        mock_db_and_auth_header_for_api_key_owned_by_user(
+            user(),
+            Permission::ManageWorkers.bit(),
+            None,
+        ),
+    ] {
+        let managed_team = team::Model {
+            managed: true,
+            ..team()
+        };
+        let db = db
+            .append_query_results([vec![managed_team]])
+            .append_query_results([vec![team_member(TeamRole::Admin)]])
+            .append_query_results([vec![team_worker_row()]])
+            .append_query_results([Vec::<team_project::Model>::new()])
+            .append_exec_results([exec_ok()]);
+        let server = make_test_server(db.into_connection());
 
-    let res = server
-        .post("/api/v1/teams/platform/workers")
-        .add_header("authorization", auth)
-        .json(&json!({ "worker_id": worker_id(), "display_name": "Builder" }))
-        .await;
+        let res = server
+            .post("/api/v1/teams/platform/workers")
+            .add_header("authorization", auth)
+            .json(&json!({ "worker_id": worker_id(), "display_name": "Builder" }))
+            .await;
 
-    res.assert_status_ok();
-    let body: Value = res.json();
-    assert_eq!(body["message"]["token"].as_str().map(str::len), Some(64));
+        res.assert_status_ok();
+        let body: Value = res.json();
+        assert_eq!(body["message"]["token"].as_str().map(str::len), Some(64));
+    }
+}
+
+#[tokio::test]
+async fn team_admin_api_key_lists_and_removes_workers() {
+    for method in [axum::http::Method::GET, axum::http::Method::DELETE] {
+        let (db, auth) = mock_db_and_auth_header_for_api_key_owned_by_user(
+            user(),
+            Permission::ManageWorkers.bit(),
+            None,
+        );
+        let db = db
+            .append_query_results([vec![team()]])
+            .append_query_results([vec![team_member(TeamRole::Admin)]])
+            .append_query_results([vec![team_worker_row()]])
+            .append_exec_results([exec_ok()]);
+        let server = make_test_server(db.into_connection());
+        let path = if method == axum::http::Method::GET {
+            "/api/v1/teams/platform/workers".to_string()
+        } else {
+            format!("/api/v1/teams/platform/workers/{}", worker_id())
+        };
+
+        let res = server
+            .method(method.clone(), &path)
+            .add_header("authorization", auth)
+            .await;
+
+        res.assert_status_ok();
+        if method == axum::http::Method::GET {
+            let body: Value = res.json();
+            assert_eq!(body["message"][0]["worker_id"], worker_id());
+        }
+    }
 }
 
 #[tokio::test]

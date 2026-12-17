@@ -151,6 +151,7 @@ impl FromRequestParts<Arc<ServerState>> for WebhookOwner {
                 TeamAccess::Admin {
                     reject_managed: false,
                 },
+                Some(Permission::ManageWebhooks),
             )
             .await?;
             return Ok(Self {

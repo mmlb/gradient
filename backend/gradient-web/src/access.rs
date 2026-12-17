@@ -781,8 +781,18 @@ pub async fn load_team(
     api_key: Option<&ApiKeyContext>,
     team_name: String,
     access: TeamAccess,
+    api_key_permission: Option<Permission>,
 ) -> WebResult<(MTeam, Option<TeamRole>)> {
-    crate::authorization::reject_api_key_authentication(api_key)?;
+    match (api_key, api_key_permission) {
+        (Some(key), Some(permission))
+            if key.project.is_none() && key.cache_pin.is_none() && key.job_binding.is_none() =>
+        {
+            if !mask_grants(key.mask, permission) {
+                return Err(SharedRefusal::MissingPermission.into());
+            }
+        }
+        _ => crate::authorization::reject_api_key_authentication(api_key)?,
+    }
 
     let team = gradient_db::teams::by_name(db, &team_name)
         .await?

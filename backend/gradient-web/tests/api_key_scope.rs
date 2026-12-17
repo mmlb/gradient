@@ -9,13 +9,15 @@
     reason = "Test scaffolding: Fixture helpers that cannot construct their own value fail the test loudly."
 )]
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use base64::Engine;
+use gradient_entity::team_user::TeamRole;
 use gradient_entity::{api, cache, ids::*, task};
 use gradient_fixtures::ids::{cache_id, project_id, user_id};
 use gradient_fixtures::mock::{exec_ok, mock_db};
 use gradient_fixtures::rows::{
-    cache_member, cache_member_in, cache_view_role, cache_with_id, project_with_id, user,
+    cache_member, cache_member_in, cache_view_role, cache_with_id, project_with_id, team,
+    team_member, user,
 };
 use gradient_test_support::state::TestState;
 use gradient_test_support::web::{make_test_server, make_token, with_auth};
@@ -168,6 +170,99 @@ async fn api_keys_cannot_create_list_change_or_delete_teams() {
                 "{method} with {:?}",
                 key.cache
             );
+        }
+    }
+}
+
+fn team_automation_routes() -> Vec<(Method, &'static str, Permission)> {
+    vec![
+        (
+            Method::GET,
+            "/api/v1/teams/platform/workers/demand",
+            Permission::ManageWorkers,
+        ),
+        (
+            Method::GET,
+            "/api/v1/teams/platform/workers",
+            Permission::ManageWorkers,
+        ),
+        (
+            Method::POST,
+            "/api/v1/teams/platform/workers",
+            Permission::ManageWorkers,
+        ),
+        (
+            Method::PATCH,
+            "/api/v1/teams/platform/workers/builder",
+            Permission::ManageWorkers,
+        ),
+        (
+            Method::DELETE,
+            "/api/v1/teams/platform/workers/builder",
+            Permission::ManageWorkers,
+        ),
+        (
+            Method::GET,
+            "/api/v1/teams/platform/webhooks",
+            Permission::ManageWebhooks,
+        ),
+        (
+            Method::POST,
+            "/api/v1/teams/platform/webhooks",
+            Permission::ManageWebhooks,
+        ),
+        (
+            Method::POST,
+            "/api/v1/teams/platform/webhooks/00000000-0000-0000-0000-000000000001/rotate-secret",
+            Permission::ManageWebhooks,
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn team_automation_requires_an_unpinned_key_with_the_matching_permission() {
+    let raw = "team-automation";
+    for (method, path, required) in team_automation_routes() {
+        let full_key = key_row(raw, mask_from(Permission::ALL), None);
+        for key in [
+            api::Model {
+                permission: full_key.permission & !required.bit(),
+                ..full_key.clone()
+            },
+            api::Model {
+                project: Some(project_id()),
+                ..full_key.clone()
+            },
+            api::Model {
+                cache: Some(cache_id()),
+                ..full_key
+            },
+        ] {
+            let db = with_key(mock_db(), &key);
+            let status = refused_with_key(db, raw, |s| s.method(method.clone(), path)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn team_automation_keys_still_need_the_owners_team_role() {
+    let raw = "team-automation";
+    for (method, path, required) in team_automation_routes() {
+        for role in [None, Some(TeamRole::Member)] {
+            if role.is_some() && method == Method::GET && path.ends_with("/workers") {
+                continue;
+            }
+            let db = with_key(mock_db(), &key_row(raw, required.bit(), None))
+                .append_query_results([vec![team()]])
+                .append_query_results([role.into_iter().map(team_member).collect::<Vec<_>>()]);
+            let status = refused_with_key(db, raw, |s| s.method(method.clone(), path)).await;
+            let expected = if role.is_some() {
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(status, expected, "{method} {path} with {role:?}");
         }
     }
 }

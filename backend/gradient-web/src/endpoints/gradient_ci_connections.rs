@@ -215,6 +215,7 @@ async fn authorize_target(
                 TeamAccess::Admin {
                     reject_managed: false,
                 },
+                None,
             )
             .await?;
             Ok(Target::Team(team))

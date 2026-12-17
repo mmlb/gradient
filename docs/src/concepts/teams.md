@@ -57,6 +57,21 @@ Register a team worker once in the **Workers** section of the team page. The wor
 - **Caches**: Projects without a writable [cache subscription](caches.md) don't accept team workers. The card for **Readiness** and `gradient project show` on the project page list the missing subscriptions.
 - **Removal**: when a grant, the team or the worker goes away, running jobs in the affected projects end.
 
+### Autoscaling
+
+Give the autoscaler an unpinned API key owned by a team Admin.
+The key needs `manageWorkers` for worker demand, registration and removal, and `manageWebhooks` for team event subscriptions.
+Project-pinned keys, cache-pinned keys and job tokens cannot manage team workers or webhooks.
+
+Read `GET /api/v1/teams/{team}/workers/demand` to size the worker pool.
+The `queued_builds` field groups ready, unassigned builds by `architecture` and `required_features`.
+It includes builds waiting behind busy workers.
+The `projects` query parameter limits demand to projects that grant the team worker access.
+
+Poll demand as well as subscribing to `worker.demand` events.
+Those events report capability gaps and may not report queue growth while capable workers stay connected.
+Treat a failed demand request as an error rather than an empty queue.
+
 ## Owner Team
 
 Every project and cache can have an owner team. Select an owner team in the **Owner team** field of the create dialog, or pass `--team` to `gradient project create`. The field and `gradient project create` preselect a team only when the user can administer exactly one team. Instance administrators see the only team of the user preselected. Team administrators and instance administrators see **Create Project** and **Create Cache** buttons on a team page. Those buttons open the dialog with that team preselected. Only team administrators and instance administrators can select a team as owner. The project and cache lists show the owner team after each name.
